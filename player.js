@@ -2,12 +2,11 @@
 const $ = id => document.getElementById(id);
 const stage = $('stage'), art = $('art'), light = $('light');
 const ctx = art.getContext('2d',{alpha:false}), fx = light.getContext('2d');
-const seek = $('seek'), timeline = seek.parentElement;
-const lengthSec = Number(seek.max);
+const lengthSec = 14;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 let time = reduce.matches ? 6 : 0, running = !reduce.matches, clock = 0;
 let width, height, density, ready = false, prev = 0, tick = 0, dirty = true;
-let zoom = 1, aim = 1, dx = 0, dy = 0, lastPose, suspended = false;
+let zoom = 1, aim = 1, dx = 0, dy = 0, lastPose;
 const clamp = (x,l=0,h=1) => Math.min(h,Math.max(l,x));
 
 const scene = createPortrait(ctx, fx, (w,h) => {
@@ -27,9 +26,9 @@ function request(){if(ready && !tick && !document.hidden)tick=requestAnimationFr
 function frame(stamp){
   tick=0;
   const elapsed=prev?Math.min(.4,(stamp-prev)/1000):0;
-  if(running && !suspended && elapsed<.029 && elapsed>0 && !dirty){request();return}
+  if(running && elapsed<.029 && elapsed>0 && !dirty){request();return}
   prev=stamp;
-  if(running&&!suspended){
+  if(running){
     time=Math.min(lengthSec,time+elapsed);clock+=elapsed;
     if(time>=lengthSec){running=false;sync()}
   }
@@ -42,18 +41,10 @@ function frame(stamp){
   lastPose = scene.draw({width, height, density, time, clock, zoom, dx, dy, dirty});
   ({dx, dy} = lastPose);
   dirty = false;
-  seek.value=time;
-  timeline.style.setProperty('--p',(100*time/lengthSec)+'%');
-  seek.setAttribute('aria-valuetext',time.toFixed(1).replace('.',',')+' de 14 segundos');
-  if((running&&!suspended)||aim!==zoom)request();
+  if(running||aim!==zoom)request();
 }
-function label(el,name,key){el.setAttribute('aria-label',name);el.title=name+' ('+key+')'}
 function sync(){
-  stage.classList.toggle('paused',!running);
-  stage.classList.toggle('magnified',aim>1);
   art.classList.toggle('drag',aim>1);
-  label($('play'),running?'Pausar':time===lengthSec?'Reproduzir do início':'Continuar','espaço');
-  label($('zoom'),aim>1?'Repor escala':'Ampliar','Z');
   dirty=true;request();
 }
 function replay(){time=clock=prev=0;running=true;zoom=aim=1;dx=dy=0;sync()}
@@ -66,9 +57,7 @@ function wake(){
 }
 function setMode(on){
   immersive=on;
-  stage.classList.toggle('full',on);
-  label($('expand'),on?'Sair do modo imersivo':'Modo imersivo','F');
-  $('expand').blur();wake();resize();
+  wake();resize();
 }
 async function fullscreen(){
   if(document.fullscreenElement){await document.exitFullscreen().catch(()=>{});return}
@@ -79,17 +68,6 @@ async function fullscreen(){
   setMode(true);
 }
 document.addEventListener('fullscreenchange',()=>setMode(!!document.fullscreenElement));
-document.addEventListener('focusin',wake);
-$('play').onclick=toggle;$('again').onclick=replay;$('zoom').onclick=magnify;$('expand').onclick=fullscreen;
-seek.addEventListener('pointerdown',()=>{suspended=true});
-function release(){if(suspended){suspended=false;prev=0;request()}}
-window.addEventListener('pointerup',release);
-window.addEventListener('pointercancel',release);
-seek.addEventListener('input',()=>{
-  time=clock=Number(seek.value);prev=0;
-  if(time>=lengthSec&&!suspended)running=false;
-  sync();
-});
 const pointers=new Map();
 let shift=false;
 const distance=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)};
@@ -123,7 +101,6 @@ art.addEventListener('wheel',e=>{
 },{passive:false});
 window.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey)return;
-  if(e.target.tagName==='BUTTON' && e.code==='Space')return;
   const key=e.key.toLowerCase();
   if(key===' ')toggle();
   else if(key==='r')replay();
@@ -131,8 +108,10 @@ window.addEventListener('keydown',e=>{
   else if(key==='f'||(key==='escape'&&immersive))fullscreen();
   else if(key==='escape'&&aim>1)magnify();
   else if(key==='arrowleft'||key==='arrowright'){
-    seek.value=time+(key==='arrowleft'?-1:1);
-    seek.dispatchEvent(new Event('input'));
+    time=clock=clamp(time+(key==='arrowleft'?-1:1),0,lengthSec);
+    prev=0;
+    if(time>=lengthSec)running=false;
+    sync();
   }else return;
   e.preventDefault();wake();
 });
@@ -152,5 +131,4 @@ try {
 } catch (error) {
   console.error(error);
   $('error').hidden = false;
-  document.querySelector('.controls').style.display = 'none';
 }
